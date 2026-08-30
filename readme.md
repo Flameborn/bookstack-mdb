@@ -1,29 +1,147 @@
-# BookStack
+# BookStack-mdb
 
-[![Codeberg release](https://img.shields.io/gitea/v/release/bookstack/bookstack.svg?gitea_url=https://codeberg.org)](https://codeberg.org/bookstack/bookstack/releases/latest)
-[![license](https://img.shields.io/badge/License-MIT-yellow.svg)](https://codeberg.org/bookstack/bookstack/src/branch/development/LICENSE)
-[![Crowdin](https://badges.crowdin.net/bookstack/localized.svg)](https://crowdin.com/project/bookstack)
-[![Build Status](https://codeberg.org/bookstack/bookstack/badges/workflows/test-php.yml/badge.svg)](https://codeberg.org/bookstack/bookstack/actions?workflow=test-php.yml)
-[![Lint Status](https://codeberg.org/bookstack/bookstack/badges/workflows/lint-php.yml/badge.svg)](https://codeberg.org/bookstack/bookstack/actions?workflow=lint-php.yml)
-[![php-metrics](https://img.shields.io/static/v1?label=Metrics&message=php&color=4F5B93)](https://source.bookstackapp.com/php-stats/index.html)
-<br>
-[![Alternate Source](https://img.shields.io/static/v1?label=Alt+Source&message=Git&color=ef391a&logo=git)](https://source.bookstackapp.com/)
-[![Community Discussions](https://img.shields.io/static/v1?label=Community&message=Discussions&color=4d36c4&logo=zulip)](https://community.bookstackapp.com/)
-[![Mastodon](https://img.shields.io/static/v1?label=Mastodon&message=@bookstack&color=595aff&logo=mastodon)](https://www.bookstackapp.com/links/mastodon)
-<br>
-[![PeerTube](https://img.shields.io/static/v1?label=PeerTube&message=bookstack@foss.video&color=f2690d&logo=peertube)](https://foss.video/c/bookstack)
-[![YouTube](https://img.shields.io/static/v1?label=YouTube&message=bookstackapp&color=ff0000&logo=youtube)](https://www.youtube.com/bookstackapp)
+**A fork of [BookStack](https://www.bookstackapp.com/) that adds PostgreSQL and SQLite support.**
 
-A platform for storing and organising information and documentation. Details for BookStack can be found on the official website at https://www.bookstackapp.com/.
+That is the only difference. Everything else — features, UI, API, upgrade path — is upstream
+BookStack, and the intent is to keep tracking upstream rather than to diverge from it. Upstream
+`development` is merged in periodically and the changes here are deliberately kept small and
+centralised so those merges stay cheap.
 
-* [Installation Instructions](https://www.bookstackapp.com/docs/admin/installation)
-* [Documentation](https://www.bookstackapp.com/docs)
-* [Demo Instance](https://demo.bookstackapp.com)
-* [Screenshots](https://www.bookstackapp.com/#screenshots) 
-* [BookStack Blog](https://www.bookstackapp.com/blog)
-* [Issue List](https://codeberg.org/bookstack/bookstack/issues)
-* [Community Discussions](https://community.bookstackapp.com/)
-* [Support Options](https://www.bookstackapp.com/support/)
+For what BookStack *is*, see the [upstream readme](#upstream-bookstack-readme) below and
+https://www.bookstackapp.com/.
+
+## The problem
+
+BookStack is written against MySQL/MariaDB, and specifically against a MySQL configured *without*
+strict mode. That assumption is spread across the codebase in ways that aren't obvious:
+
+* `NOT NULL` columns are declared with no default, relying on MySQL silently filling in `''` or `0`.
+* Text comparison is case-insensitive everywhere, because the schema uses `utf8mb4_unicode_ci`.
+* Raw SQL uses MySQL-only syntax: `IF(a, b, c)`, `now()`, backtick identifiers, `UPDATE ... JOIN`,
+  `SELECT *` next to a `GROUP BY`, and comparisons that lean on MySQL's implicit type coercion.
+
+So it isn't that BookStack merely lacked a PostgreSQL driver config — a large amount of the schema
+and query layer would not run on anything else.
+
+## What was wrong with the migrations
+
+Migrations were the worst of it, because they're append-only history: a migration written in 2017
+still has to run today, on a fresh install, in order.
+
+* Several used raw MySQL SQL — `ENGINE = InnoDB`, backtick-quoted identifiers, `UPDATE ... FROM`
+  written in MySQL's join form, and `? as alias` placeholders in a select list that PostgreSQL
+  can't infer a type for.
+* Several added `NOT NULL` columns with no default to already-populated tables. MySQL backfills
+  them; PostgreSQL and SQLite refuse.
+* A few dropped or changed primary key columns, which SQLite cannot do at all, and dropped columns
+  that still had indexes on them, which SQLite also refuses.
+
+Nine migrations needed changes. The rest were made to work by the compatibility layer rather than
+by editing them, which matters: it means upstream can keep writing MySQL-flavoured migrations and
+they'll generally just work here.
+
+## How it's done
+
+Rather than rewriting queries three ways, the differences are absorbed in `app/Util/Database/`:
+
+* **`CrossDatabaseBlueprint`** — bound in place of Laravel's `Blueprint`, so it applies to *every*
+  schema change, including future upstream migrations. Supplies MySQL's implicit `''`/`0` defaults
+  for `NOT NULL` columns, applies case-insensitive collation (SQLite `NOCASE`, PostgreSQL `citext`,
+  with `utf8mb4_bin` mapped to the case-sensitive equivalent), and drops indexes before dropping the
+  columns they cover on SQLite.
+* **`SqliteTableRebuilder`** — rebuilds a table by introspection when SQLite can't alter a primary
+  key in place.
+* **`CaseInsensitiveLikeGrammar`** / **`PostgresConnection`** — compiles `LIKE` as `ILIKE`. Laravel
+  casts columns to `text` when compiling `LIKE` on PostgreSQL, which throws `citext` away.
+* **`SqlExpression`** — integer casts, `LIKE` escaping, numeric comparison against text columns.
+
+Full details, and the list of things to avoid when writing portable queries, are in
+[`dev/docs/database-systems.md`](dev/docs/database-systems.md).
+
+## Configuration
+
+`DB_CONNECTION` in `.env` selects the system; `mysql` remains the default. See
+[`.env.example.complete`](.env.example.complete) and the doc above for the full options.
+
+```bash
+DB_CONNECTION=mysql   # or pgsql, or sqlite
+```
+
+SQLite is fine for single-user or small installs, but it serialises writes, so it's a poor fit for
+an instance with much concurrent editing.
+
+### PostgreSQL caveat: the `citext` extension
+
+BookStack compares text case-insensitively throughout. On PostgreSQL that requires the `citext`
+extension, so it is enabled automatically the first time a schema change runs. Since PostgreSQL 13
+`citext` is a *trusted* extension, meaning the database owner can enable it without superuser
+rights — but it still ships in the `contrib` package, and a restricted database user (or a managed
+host that doesn't allow it) will fail. In that case have a superuser create it first:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS citext;
+```
+
+## Bugs fixed along the way
+
+Two of these were latent on MySQL too, and are fixes upstream would want regardless:
+
+* **`SearchTextTokenizer` split multi-byte characters.** It stepped through the search text one
+  *byte* at a time, and since the delimiter list contains the multi-byte characters `«` and `»`, a
+  stray byte belonging to an unrelated character could be mistaken for a delimiter — leaving behind
+  term fragments that were not valid UTF-8. It now reads whole UTF-8 characters.
+* **Search scores were written unrounded** into an integer column. MySQL rounds on insert; SQLite
+  stores the fractional value as-is. Now rounded in PHP before it's written.
+* Several queries relied on implicit row ordering that only MySQL happened to provide.
+
+## Testing migrations
+
+This is the thing to run when merging upstream, since a new upstream migration is the most likely
+way this breaks.
+
+```bash
+dev/multidb-test.sh [mysql|pgsql|sqlite|all]
+```
+
+For each system it wipes the database, migrates from scratch, runs `migrate:reset` to roll
+everything back, migrates again, seeds, then runs the full PHPUnit suite. The migrate → reset →
+migrate cycle is what catches migrations that only work on MySQL; the suite catches application
+queries that do the same. Add `--migrations-only` to skip the suite.
+
+Docker Compose brings up MySQL 8.4 and PostgreSQL 17 and wires the connection URLs for you:
+
+```bash
+docker compose -f dev/docker/multidb/docker-compose.yml run --rm runner dev/multidb-test.sh all
+```
+
+`.forgejo/workflows/test-databases.yml` runs pgsql and sqlite in CI. Note this is a *Forgejo*
+workflow, inherited from upstream's Codeberg setup — it does not run on GitHub Actions as-is.
+
+### What to look out for in an upstream merge
+
+New migrations and new raw SQL are the risk. In particular:
+
+* `IF(a, b, c)` → use `CASE WHEN a THEN b ELSE c END`.
+* `now()` → use `CURRENT_TIMESTAMP`.
+* Backtick-quoted identifiers → use `DB::getQueryGrammar()->wrap()`.
+* `SELECT *` alongside `GROUP BY`, or `HAVING` referring to a select alias.
+* Bare `?` placeholders in a select list — PostgreSQL can't infer their type.
+* `UPDATE` through a join.
+* Comparing a non-numeric value against a numeric column.
+* A new `NOT NULL` column on a populated table, or any change to a primary key.
+
+Run `dev/multidb-test.sh all` after the merge and the failures will point at whichever of these
+came in.
+
+## License & attribution
+
+MIT, same as upstream. All credit for BookStack itself goes to
+[Dan Brown and the BookStack contributors](https://codeberg.org/bookstack/bookstack/activity/contributors).
+Upstream lives at https://codeberg.org/bookstack/bookstack.
+
+---
+
+# Upstream BookStack readme
 
 ## 📚 Project Definition
 

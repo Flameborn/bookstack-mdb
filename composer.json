@@ -1,9 +1,11 @@
 {
-    "name": "bookstackapp/bookstack",
-    "description": "BookStack documentation platform",
+    "name": "flameborn/bookstack-mdb",
+    "description": "BookStack documentation platform, forked to support MySQL, PostgreSQL & SQLite",
     "keywords": [
         "BookStack",
-        "Documentation"
+        "Documentation",
+        "PostgreSQL",
+        "SQLite"
     ],
     "license": "MIT",
     "type": "project",
