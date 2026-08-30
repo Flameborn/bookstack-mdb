@@ -74,7 +74,10 @@ class BookshelfQueries implements ProvidesEntityQueries
     {
         return $this->visibleForList()
             ->scopes('withLastView')
-            ->having('last_viewed_at', '>', 0)
+            // Filtered via an existence check rather than a HAVING clause on the
+            // "last_viewed_at" select alias, since only MySQL allows a HAVING
+            // clause without a GROUP BY.
+            ->whereHas('views', fn(Builder $query) => $query->where('user_id', '=', user()->id))
             ->orderBy('last_viewed_at', 'desc');
     }
 
@@ -82,7 +85,7 @@ class BookshelfQueries implements ProvidesEntityQueries
     {
         return $this->visibleForList()
             ->scopes('withViewCount')
-            ->having('view_count', '>', 0)
+            ->whereHas('views', fn(Builder $query) => $query->where('views', '>', 0))
             ->orderBy('view_count', 'desc');
     }
 }

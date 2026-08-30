@@ -303,7 +303,8 @@ class ZipExportTest extends TestCase
     public function test_cross_reference_links_are_converted()
     {
         $book = $this->entities->bookHasChaptersAndPages();
-        $chapter = $book->chapters()->first();
+        // Ordered to match the order the export itself uses for a book's children.
+        $chapter = $book->chapters()->orderBy('priority')->orderBy('id')->first();
         $page = $chapter->pages()->first();
 
         $book->description_html = '<p><a href="' . $chapter->getUrl() . '">Link to chapter</a></p>';
@@ -327,7 +328,8 @@ class ZipExportTest extends TestCase
     public function test_book_and_chapter_description_links_to_images_in_pages_are_converted()
     {
         $book = $this->entities->bookHasChaptersAndPages();
-        $chapter = $book->chapters()->first();
+        // Ordered to match the order the export itself uses for a book's children.
+        $chapter = $book->chapters()->orderBy('priority')->orderBy('id')->first();
         $page = $chapter->pages()->first();
 
         $this->asEditor();

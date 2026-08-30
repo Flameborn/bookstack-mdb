@@ -5,6 +5,7 @@ namespace BookStack\Activity;
 use BookStack\Activity\Models\Tag;
 use BookStack\Entities\Models\Entity;
 use BookStack\Permissions\PermissionApplicator;
+use BookStack\Util\Database\SqlExpression;
 use BookStack\Util\SimpleListOptions;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -47,21 +48,32 @@ class TagRepo
 
     protected function baseQueryWithTotals(string $nameFilter, string $searchTerm): Builder
     {
+        // "values" is a reserved word across the database systems we support, and a
+        // CASE expression is used in place of MySQL's IF() function, which the others
+        // don't provide.
+        $valuesAlias = DB::getQueryGrammar()->wrap('values');
+        $typeCount = fn (string $type) => SqlExpression::castToInteger(
+            "SUM(CASE WHEN entity_type = '{$type}' THEN 1 ELSE 0 END)"
+        );
+
         $query = Tag::query()
             ->select([
                 'name',
-                ($searchTerm || $nameFilter) ? 'value' : DB::raw('COUNT(distinct value) as `values`'),
+                ($searchTerm || $nameFilter) ? 'value' : DB::raw('COUNT(distinct value) as ' . $valuesAlias),
                 DB::raw('COUNT(id) as usages'),
-                DB::raw('CAST(SUM(IF(entity_type = \'page\', 1, 0)) as UNSIGNED) as page_count'),
-                DB::raw('CAST(SUM(IF(entity_type = \'chapter\', 1, 0)) as UNSIGNED) as chapter_count'),
-                DB::raw('CAST(SUM(IF(entity_type = \'book\', 1, 0)) as UNSIGNED) as book_count'),
-                DB::raw('CAST(SUM(IF(entity_type = \'bookshelf\', 1, 0)) as UNSIGNED) as shelf_count'),
+                DB::raw($typeCount('page') . ' as page_count'),
+                DB::raw($typeCount('chapter') . ' as chapter_count'),
+                DB::raw($typeCount('book') . ' as book_count'),
+                DB::raw($typeCount('bookshelf') . ' as shelf_count'),
             ])
             ->whereHas('entity');
 
         if ($nameFilter) {
             $query->where('name', '=', $nameFilter);
-            $query->groupBy('value');
+            // Grouped by name as well as value since "name" is in the select list, and
+            // PostgreSQL requires every non-aggregated selected column to be grouped.
+            // The name filter above means this groups identically either way.
+            $query->groupBy('name', 'value');
         } elseif ($searchTerm) {
             $query->groupBy('name', 'value');
         } else {
@@ -85,7 +97,7 @@ class TagRepo
     public function getNameSuggestions(string $searchTerm): Collection
     {
         $query = Tag::query()
-            ->select('*', DB::raw('count(*) as count'))
+            ->select(['name', DB::raw('count(*) as count')])
             ->groupBy('name');
 
         if ($searchTerm) {
@@ -107,7 +119,7 @@ class TagRepo
     public function getValueSuggestions(string $searchTerm, string $tagName): Collection
     {
         $query = Tag::query()
-            ->select('*', DB::raw('count(*) as count'))
+            ->select(['value', DB::raw('count(*) as count')])
             ->where('value', '!=', '')
             ->groupBy('value');
 

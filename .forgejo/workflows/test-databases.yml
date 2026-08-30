@@ -1,0 +1,65 @@
+name: test-databases
+
+# Runs the migration cycle and the full test suite against each database system
+# BookStack supports. The existing test-php & test-migrations workflows cover
+# MySQL across the PHP version matrix; this one covers the breadth of database
+# systems on a single PHP version.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '**.php'
+      - 'composer.*'
+  pull_request:
+    paths:
+      - '**.php'
+      - 'composer.*'
+
+jobs:
+  build:
+    if: ${{ github.ref != 'refs/heads/l10n_development' }}
+    runs-on: docker
+    container:
+      image: docker.io/setupphp/node:noble
+    strategy:
+      fail-fast: false
+      matrix:
+        database: ['pgsql', 'sqlite']
+    services:
+      postgres:
+        image: docker.io/library/postgres:17
+        env:
+          POSTGRES_USER: bookstack-test
+          POSTGRES_PASSWORD: bookstack-test
+          POSTGRES_DB: bookstack-test
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@v6
+
+      - name: Setup PHP
+        uses: https://github.com/shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: gd, mbstring, json, curl, xml, dom, mysql, pgsql, sqlite3, pdo_pgsql, pdo_sqlite, ldap, gmp
+
+      - name: Get Composer Cache Directory
+        id: composer-cache
+        run: |
+          echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+
+      - name: Cache composer packages
+        uses: https://code.forgejo.org/actions/cache@v5
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-8.3
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: Install composer dependencies
+        run: composer install --prefer-dist --no-interaction --ansi
+        env:
+          COMPOSER_AUTH: '{"github-oauth": {"github.com": "${{ secrets.GH_TOKEN }}"}}'
+
+      - name: Run migration & test cycle
+        env:
+          PGSQL_TEST_DATABASE_URL: 'pgsql://bookstack-test:bookstack-test@postgres:5432/bookstack-test'
+        run: dev/multidb-test.sh ${{ matrix.database }}

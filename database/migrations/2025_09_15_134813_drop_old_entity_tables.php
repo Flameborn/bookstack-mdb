@@ -24,7 +24,9 @@ return new class extends Migration
     public function down(): void
     {
         Schema::create('pages', function (Blueprint $table) {
-            $table->unsignedInteger('id', true)->primary();
+            // The auto-incrementing column is made the primary key implicitly, and an
+            // additional primary key definition conflicts with that on SQLite.
+            $table->unsignedInteger('id', true);
             $table->integer('book_id')->index();
             $table->integer('chapter_id')->index();
             $table->string('name');
@@ -49,7 +51,9 @@ return new class extends Migration
         });
 
         Schema::create('chapters', function (Blueprint $table) {
-            $table->unsignedInteger('id', true)->primary();
+            // The auto-incrementing column is made the primary key implicitly, and an
+            // additional primary key definition conflicts with that on SQLite.
+            $table->unsignedInteger('id', true);
             $table->integer('book_id')->index();
             $table->string('slug')->index();
             $table->text('name');
@@ -68,7 +72,9 @@ return new class extends Migration
         });
 
         Schema::create('books', function (Blueprint $table) {
-            $table->unsignedInteger('id', true)->primary();
+            // The auto-incrementing column is made the primary key implicitly, and an
+            // additional primary key definition conflicts with that on SQLite.
+            $table->unsignedInteger('id', true);
             $table->string('name');
             $table->string('slug')->index();
             $table->text('description');
@@ -88,7 +94,9 @@ return new class extends Migration
         });
 
         Schema::create('bookshelves', function (Blueprint $table) {
-            $table->unsignedInteger('id', true)->primary();
+            // The auto-incrementing column is made the primary key implicitly, and an
+            // additional primary key definition conflicts with that on SQLite.
+            $table->unsignedInteger('id', true);
             $table->string('name', 180);
             $table->string('slug', 180)->index();
             $table->text('description');

@@ -4,7 +4,7 @@ BookStack has many test cases defined within the `tests/` directory of the app. 
 
 ## Setup
 
-The application tests are mostly functional, rather than unit tests, meaning they simulate user actions and system components, and therefore these require use of the database. To avoid potential conflicts within your development environment, the tests use a separate database. This is defined via a specific `mysql_testing` database connection in our configuration, and expects to use the following database access details:
+The application tests are mostly functional, rather than unit tests, meaning they simulate user actions and system components, and therefore these require use of the database. To avoid potential conflicts within your development environment, the tests use a separate database. This is defined via a specific `mysql_testing` database connection in our configuration (with `pgsql_testing` & `sqlite_testing` equivalents for the other supported systems), and expects to use the following database access details:
 
 - Host: `127.0.0.1`
 - Username: `bookstack-test`
@@ -18,6 +18,38 @@ TEST_DATABASE_URL="mysql://username:password@host-name:port/database-name"
 ```
 
 The testing database will need migrating and seeding with test data beforehand. This can be done by running `composer refresh-test-database`.
+
+## Testing Against Other Database Systems
+
+BookStack supports PostgreSQL and SQLite alongside MySQL (see
+[database-systems.md](database-systems.md)), and the test suite can be run against
+any of them. Each has its own testing connection: `mysql_testing`, `pgsql_testing`
+and `sqlite_testing`, selected via the `DB_CONNECTION` environment variable:
+
+```bash
+DB_CONNECTION=pgsql_testing php vendor/bin/phpunit
+```
+
+The `dev/multidb-test.sh` script runs the whole check for one system, or for all
+of them, doing what CI does: wipe the database, migrate it from scratch, roll every
+migration back, migrate again, seed it, then run the test suite.
+
+```bash
+dev/multidb-test.sh all                     # every supported system
+dev/multidb-test.sh pgsql                   # just PostgreSQL
+dev/multidb-test.sh all --migrations-only   # skip seeding & the test suite
+```
+
+It reads `MYSQL_TEST_DATABASE_URL` and `PGSQL_TEST_DATABASE_URL` for connection
+details. A Docker Compose file is provided which starts both databases and sets
+those for you:
+
+```bash
+docker compose -f dev/docker/multidb/docker-compose.yml run --rm runner dev/multidb-test.sh all
+```
+
+This is worth running after merging upstream changes, since new migrations and
+queries are generally written against MySQL alone.
 
 ## Running Tests
 

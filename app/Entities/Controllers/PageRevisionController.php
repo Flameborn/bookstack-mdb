@@ -44,7 +44,7 @@ class PageRevisionController extends Controller
                 'id', 'page_id', 'name', 'created_at', 'created_by', 'updated_at',
                 'type', 'revision_number', 'summary',
             ])
-            ->selectRaw("IF(markdown = '', false, true) as is_markdown")
+            ->selectRaw("CASE WHEN markdown = '' THEN 0 ELSE 1 END as is_markdown")
             ->with(['page.book', 'createdBy'])
             ->reorder('id', $listOptions->getOrder())
             ->paginate(50);

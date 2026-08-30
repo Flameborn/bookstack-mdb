@@ -26,7 +26,10 @@
     <server name="CACHE_DRIVER" value="array"/>
     <server name="SESSION_DRIVER" value="array"/>
     <server name="QUEUE_CONNECTION" value="sync"/>
-    <server name="DB_CONNECTION" value="mysql_testing"/>
+    <!-- Declared as an env var, rather than a server var, so that it can be
+         overridden to run the suite against another database system.
+         See dev/multidb-test.sh -->
+    <env name="DB_CONNECTION" value="mysql_testing"/>
     <server name="BCRYPT_ROUNDS" value="4"/>
     <server name="MAIL_DRIVER" value="array"/>
     <server name="MAIL_PORT" value="587"/>

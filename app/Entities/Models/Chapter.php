@@ -29,7 +29,9 @@ class Chapter extends BookChild implements HasDescriptionInterface, HasDefaultTe
      */
     public function pages(string $dir = 'ASC'): HasMany
     {
-        return $this->hasMany(Page::class)->orderBy('priority', $dir);
+        // The id is used as a tie-break so that pages of equal priority come back in
+        // a consistent order rather than one the database is left to decide.
+        return $this->hasMany(Page::class)->orderBy('priority', $dir)->orderBy('id', $dir);
     }
 
     /**
@@ -58,6 +60,7 @@ class Chapter extends BookChild implements HasDescriptionInterface, HasDefaultTe
         ->scopes('visible')
         ->orderBy('draft', 'desc')
         ->orderBy('priority', 'asc')
+        ->orderBy('id', 'asc')
         ->get();
     }
 

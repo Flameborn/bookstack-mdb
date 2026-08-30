@@ -33,6 +33,13 @@ class UpgradeDatabaseEncodingCommand extends Command
             DB::setDefaultConnection($this->option('database'));
         }
 
+        if (DB::getDriverName() !== 'mysql') {
+            $this->error('This command generates MySQL-specific SQL, and the "' . DB::getDriverName() . '" database in use has no equivalent concept.');
+            DB::setDefaultConnection($connection);
+
+            return 1;
+        }
+
         $database = DB::getDatabaseName();
         $tables = DB::select('SHOW TABLES');
         $this->line('ALTER DATABASE `' . $database . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;');

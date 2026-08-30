@@ -57,6 +57,17 @@ abstract class TestCase extends BaseTestCase
     protected string $baseUrl = 'http://localhost';
 
     /**
+     * Convert the given SQL, written with MySQL-style backtick-quoted identifiers,
+     * to use the identifier quoting of the database system currently under test.
+     */
+    protected function sqlForCurrentDatabase(string $sql): string
+    {
+        $grammar = DB::getQueryGrammar();
+
+        return preg_replace_callback('/`([^`]+)`/', fn (array $match) => $grammar->wrap($match[1]), $sql);
+    }
+
+    /**
      * Creates the application.
      *
      * @return \Illuminate\Foundation\Application
@@ -134,12 +145,15 @@ abstract class TestCase extends BaseTestCase
             }
         }
 
-        $database = config('database.connections.mysql_testing.database');
+        // Read from whichever connection is under test, rather than assuming MySQL,
+        // so that the database in use survives the application refresh below.
+        $connection = config('database.default');
+        $database = config("database.connections.{$connection}.database");
         $this->refreshApplication();
 
         if ($handleDatabase) {
             DB::purge();
-            config()->set('database.connections.mysql_testing.database', $database);
+            config()->set("database.connections.{$connection}.database", $database);
             DB::beginTransaction();
         }
 

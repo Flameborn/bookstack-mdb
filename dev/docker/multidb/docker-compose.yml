@@ -1,0 +1,58 @@
+# Docker Compose configuration for running the BookStack test suites
+# against each supported database system (MySQL, PostgreSQL & SQLite).
+#
+# Run from the repo root, for example:
+#   docker compose -f dev/docker/multidb/docker-compose.yml run --rm runner dev/multidb-test.sh all
+#
+# Intended for development/testing purposes only.
+
+volumes:
+  multidb_mysql: {}
+  multidb_pgsql: {}
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: bookstack-test
+      MYSQL_USER: bookstack-test
+      MYSQL_PASSWORD: bookstack-test
+      MYSQL_RANDOM_ROOT_PASSWORD: 'true'
+    volumes:
+      - multidb_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ubookstack-test", "-pbookstack-test"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  pgsql:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: bookstack-test
+      POSTGRES_USER: bookstack-test
+      POSTGRES_PASSWORD: bookstack-test
+    volumes:
+      - multidb_pgsql:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bookstack-test -d bookstack-test"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  runner:
+    build:
+      context: ../../../
+      dockerfile: ./dev/docker/multidb/Dockerfile
+    environment:
+      MYSQL_TEST_DATABASE_URL: 'mysql://bookstack-test:bookstack-test@mysql:3306/bookstack-test'
+      PGSQL_TEST_DATABASE_URL: 'pgsql://bookstack-test:bookstack-test@pgsql:5432/bookstack-test'
+    volumes:
+      - ../../../:/app
+    working_dir: /app
+    depends_on:
+      mysql:
+        condition: service_healthy
+      pgsql:
+        condition: service_healthy
+    entrypoint: ["/bin/bash"]

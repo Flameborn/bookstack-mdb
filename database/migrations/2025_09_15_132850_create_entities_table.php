@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -11,7 +12,12 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('entities', function (Blueprint $table) {
+        // SQLite only allows AUTOINCREMENT on a single-column integer primary key,
+        // so there the "id" column stands alone as the primary key and the
+        // (id, type) pair is enforced via a unique index instead.
+        $sqlite = DB::getDriverName() === 'sqlite';
+
+        Schema::create('entities', function (Blueprint $table) use ($sqlite) {
             $table->bigIncrements('id');
             $table->string('type', 10)->index();
             $table->string('name');
@@ -29,8 +35,16 @@ return new class extends Migration
             $table->unsignedInteger('updated_by')->nullable();
             $table->unsignedInteger('owned_by')->nullable()->index();
 
-            $table->primary(['id', 'type'], 'entities_pk');
+            if (!$sqlite) {
+                $table->primary(['id', 'type'], 'entities_pk');
+            }
         });
+
+        if ($sqlite) {
+            Schema::table('entities', function (Blueprint $table) {
+                $table->unique(['id', 'type'], 'entities_pk');
+            });
+        }
 
         Schema::create('entity_container_data', function (Blueprint $table) {
             $table->unsignedBigInteger('entity_id');

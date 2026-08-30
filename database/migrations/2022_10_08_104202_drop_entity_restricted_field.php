@@ -30,16 +30,24 @@ return new class extends Migration
         $deleteInactiveEntityPermissions('bookshelves', 'bookshelf');
 
         // Migrate restricted=1 entries to new entity_permissions (role_id=0) entries
-        $defaultEntityPermissionGenQuery = function (Builder $query, string $table, string $morphClass) {
-            return $query->select(['id as entity_id'])
-                ->selectRaw('? as entity_type', [$morphClass])
-                ->selectRaw('? as `role_id`', [0])
-                ->selectRaw('? as `view`', [0])
-                ->selectRaw('? as `create`', [0])
-                ->selectRaw('? as `update`', [0])
-                ->selectRaw('? as `delete`', [0])
-                ->from($table)
-                ->where('restricted', '=', 1);
+        // Aliases are wrapped via the connection's grammar since several of these
+        // ("view", "create", "update", "delete") are reserved words on some of the
+        // database systems we support.
+        $grammar = DB::getQueryGrammar();
+        $defaultEntityPermissionGenQuery = function (Builder $query, string $table, string $morphClass) use ($grammar) {
+            // Values are inlined rather than bound since PostgreSQL cannot infer a
+            // type for a bare parameter in a select list.
+            $query->select(['id as entity_id'])
+                ->selectRaw("'{$morphClass}' as " . $grammar->wrap('entity_type'));
+
+            $query->selectRaw('0 as ' . $grammar->wrap('role_id'));
+            foreach (['view', 'create', 'update', 'delete'] as $column) {
+                // These are boolean columns, and PostgreSQL won't coerce an integer
+                // literal into one, so a boolean literal is used.
+                $query->selectRaw('false as ' . $grammar->wrap($column));
+            }
+
+            return $query->from($table)->where('restricted', '=', 1);
         };
 
         $query = $defaultEntityPermissionGenQuery(DB::query(), 'pages', 'page')

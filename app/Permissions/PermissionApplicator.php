@@ -105,7 +105,11 @@ class PermissionApplicator
                     ->selectRaw('max(status) as status')
                     ->whereIn('role_id', $this->getCurrentUserRoleIds())
                     ->groupBy(['entity_type', 'entity_id'])
-                    ->havingRaw('(status IN (1, 3) or (owner_id = ? and status != 2))', [$this->currentUser()->id]);
+                    // The aggregates are repeated here rather than referring to their
+                    // select aliases, since PostgreSQL resolves names in a HAVING
+                    // clause against the table's own columns rather than the select
+                    // list, and so rejects the ungrouped column.
+                    ->havingRaw('(max(status) IN (1, 3) or (max(owner_id) = ? and max(status) != 2))', [$this->currentUser()->id]);
             });
         });
     }

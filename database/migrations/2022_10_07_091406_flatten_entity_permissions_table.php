@@ -82,7 +82,10 @@ return new class extends Migration
                 'entity_id as restrictable_id',
                 'entity_type as restrictable_type',
                 'role_id',
-            ])->selectRaw("? as action", [$action])
+            ])
+            // Inlined rather than bound since PostgreSQL cannot infer a type for a
+            // bare parameter in a select list.
+            ->selectRaw("'{$action}' as action")
             ->from('entity_permissions')
             ->where($action, '=', true);
         };

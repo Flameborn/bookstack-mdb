@@ -55,7 +55,7 @@ class SlugHistory
     protected function recordForBookChildren(Book $book): void
     {
         $query = EntityTable::query()
-            ->select(['type', 'id', 'slug', DB::raw("'{$book->slug}' as parent_slug"), DB::raw('now() as created_at'), DB::raw('now() as updated_at')])
+            ->select(['type', 'id', 'slug', DB::raw("'{$book->slug}' as parent_slug"), DB::raw('CURRENT_TIMESTAMP as created_at'), DB::raw('CURRENT_TIMESTAMP as updated_at')])
             ->where('book_id', '=', $book->id)
             ->whereNotNull('book_id');
 

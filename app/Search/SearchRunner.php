@@ -10,6 +10,7 @@ use BookStack\Entities\Tools\EntityHydrator;
 use BookStack\Permissions\PermissionApplicator;
 use BookStack\Search\Options\TagSearchOption;
 use BookStack\Users\Models\User;
+use BookStack\Util\Database\SqlExpression;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
@@ -122,7 +123,7 @@ class SearchRunner
         // Handle exact term matching
         foreach ($searchOpts->exacts->all() as $exact) {
             $filter = function (EloquentBuilder $query) use ($exact) {
-                $inputTerm = str_replace('\\', '\\\\', $exact->value);
+                $inputTerm = SqlExpression::escapeLikeValue($exact->value);
                 $query->where('name', 'like', '%' . $inputTerm . '%')
                     ->orWhere(function (EloquentBuilder $query) use ($inputTerm) {
                         $query->whereNotNull('description')
@@ -175,7 +176,7 @@ class SearchRunner
         $subQuery->addBinding($scoreSelect['bindings'], 'select');
         $subQuery->where(function (Builder $query) use ($terms) {
             foreach ($terms as $inputTerm) {
-                $escapedTerm = str_replace('\\', '\\\\', $inputTerm);
+                $escapedTerm = SqlExpression::escapeLikeValue($inputTerm);
                 $query->orWhere('term', 'like', $escapedTerm . '%');
             }
         });
@@ -206,7 +207,9 @@ class SearchRunner
         $ifChain = '0';
         $bindings = [];
         foreach ($scoredTerms as $term => $score) {
-            $ifChain = 'IF(term like ?, score * ' . (float) $score . ', ' . $ifChain . ')';
+            // A CASE expression is used rather than MySQL's IF() function, which
+            // neither PostgreSQL nor SQLite provide.
+            $ifChain = 'CASE WHEN term like ? THEN score * ' . (float) $score . ' ELSE ' . $ifChain . ' END';
             $bindings[] = $term . '%';
         }
 
@@ -230,21 +233,25 @@ class SearchRunner
         }
 
         $termQuery = SearchTerm::query()->toBase();
+        /** @var Connection $termConnection */
+        $termConnection = $termQuery->getConnection();
+        $pdo = $termConnection->getPdo();
         $whenStatements = [];
-        $whenBindings = [];
 
+        // Values are quoted into the statement rather than bound, since the same CASE
+        // expression appears in both the select list and the GROUP BY, and PostgreSQL
+        // only treats the two as the same expression if they're written identically.
+        // Separate placeholders would be separate parameters, and so not match.
         foreach ($options->searches->toValueArray() as $term) {
-            $whenStatements[] = 'WHEN term LIKE ? THEN ?';
-            $whenBindings[] = $term . '%';
-            $whenBindings[] = $term;
+            $whenStatements[] = 'WHEN term LIKE ' . $pdo->quote($term . '%') . ' THEN ' . $pdo->quote($term);
 
             $termQuery->orWhere('term', 'like', $term . '%');
         }
 
         $case = 'CASE ' . implode(' ', $whenStatements) . ' END';
-        $termQuery->selectRaw($case . ' as term', $whenBindings);
+        $termQuery->selectRaw($case . ' as term');
         $termQuery->selectRaw('COUNT(*) as count');
-        $termQuery->groupByRaw($case, $whenBindings);
+        $termQuery->groupByRaw($case);
 
         $termCounts = $termQuery->pluck('count', 'term')->toArray();
         $adjusted = $this->rawTermCountsToAdjustments($termCounts);
@@ -295,15 +302,15 @@ class SearchRunner
             }
 
             if (is_numeric($tagParts['value']) && is_finite(floatval($tagParts['value'])) && $tagParts['operator'] !== 'like') {
-                // We have to do a raw sql query for this since otherwise PDO will quote the value and MySQL will
-                // search the value as a string which prevents being able to do number-based operations
-                // on the tag values. We ensure it has a numeric value and then cast it just to be sure.
+                // We have to do a raw sql query for this since otherwise PDO will quote the value and the
+                // database will search the value as a string which prevents being able to do number-based
+                // operations on the tag values. We ensure it has a numeric value and then cast it just to be sure.
                 /** @var Connection $connection */
                 $connection = $query->getConnection();
                 $quotedValue = (float) trim($connection->getPdo()->quote($tagParts['value']), "'");
-                $query->whereRaw("value {$tagParts['operator']} {$quotedValue}");
+                $query->whereRaw(SqlExpression::numericComparison('value', $tagParts['operator'], $quotedValue));
             } else if ($tagParts['operator'] === 'like') {
-                $query->where('value', $tagParts['operator'], str_replace('\\', '\\\\', $tagParts['value']));
+                $query->where('value', $tagParts['operator'], SqlExpression::escapeLikeValue($tagParts['value']));
             } else {
                 $query->where('value', $tagParts['operator'], $tagParts['value']);
             }

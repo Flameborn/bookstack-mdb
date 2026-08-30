@@ -37,12 +37,14 @@ class RefreshAvatarCommand extends Command
             return self::FAILURE;
         }
 
+        // Ordered so that the users are processed, and reported on, in a predictable
+        // order. Without this the order is left to the database to decide.
         if ($this->option('users-without-avatars')) {
-            return $this->processUsers(User::query()->whereDoesntHave('avatar')->get()->all(), $userAvatar);
+            return $this->processUsers(User::query()->whereDoesntHave('avatar')->orderBy('id')->get()->all(), $userAvatar);
         }
 
         if ($this->option('all')) {
-            return $this->processUsers(User::query()->get()->all(), $userAvatar);
+            return $this->processUsers(User::query()->orderBy('id')->get()->all(), $userAvatar);
         }
 
         try {

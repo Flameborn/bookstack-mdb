@@ -45,17 +45,21 @@ class SearchTextTokenizer
     public function next(): string|false
     {
         $token = '';
+        $i = $this->currentIndex;
 
-        for ($i = $this->currentIndex; $i < $this->length; $i++) {
-            $char = $this->text[$i];
+        while ($i < $this->length) {
+            $char = $this->characterAt($i);
+            $charLength = strlen($char);
+
             if (str_contains($this->delimiters, $char)) {
                 $this->previousDelimiter = $this->currentDelimiter;
                 $this->currentDelimiter = $char;
-                $this->currentIndex = $i + 1;
+                $this->currentIndex = $i + $charLength;
                 return $token;
             }
 
             $token .= $char;
+            $i += $charLength;
         }
 
         if ($token) {
@@ -66,5 +70,27 @@ class SearchTextTokenizer
         }
 
         return false;
+    }
+
+    /**
+     * Read the whole UTF-8 character starting at the given byte offset.
+     *
+     * Stepping a byte at a time would split multi-byte characters apart, and since
+     * our delimiters include multi-byte characters ("«" and "»") a byte of an
+     * unrelated character could otherwise be mistaken for a delimiter, leaving
+     * behind fragments which aren't valid UTF-8.
+     */
+    protected function characterAt(int $index): string
+    {
+        $leadByte = ord($this->text[$index]);
+
+        $length = match (true) {
+            $leadByte >= 0xF0 => 4,
+            $leadByte >= 0xE0 => 3,
+            $leadByte >= 0xC0 => 2,
+            default => 1,
+        };
+
+        return substr($this->text, $index, $length);
     }
 }

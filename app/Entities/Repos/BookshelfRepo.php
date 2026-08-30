@@ -71,8 +71,11 @@ class BookshelfRepo
             ->toArray();
         $nonVisibleExistingBookIds = array_values(array_diff($existingBookIds, $visibleExistingBookIds));
 
+        // Queried against the numeric ids rather than the raw input, since the input
+        // can hold non-numeric values (such as an empty string) which PostgreSQL
+        // rejects rather than quietly coercing the way MySQL does.
         $newIdsToAssign = $this->bookQueries->visibleForList()
-            ->whereIn('id', $bookIds)
+            ->whereIn('id', $numericIDs->all())
             ->pluck('id')
             ->toArray();
 

@@ -86,7 +86,9 @@ class Book extends Entity implements HasDescriptionInterface, HasCoverInterface,
         $pages = $this->directPages()->scopes('visible')->get();
         $chapters = $this->chapters()->scopes('visible')->get();
 
-        return $pages->concat($chapters)->sortBy('priority')->sortByDesc('draft');
+        // The id is used as a tie-break so that children of equal priority come back
+        // in a consistent order rather than one the database is left to decide.
+        return $pages->concat($chapters)->sortBy(['priority', 'id'])->sortByDesc('draft');
     }
 
     public function defaultTemplate(): EntityDefaultTemplate

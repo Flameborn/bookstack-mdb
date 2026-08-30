@@ -24,7 +24,9 @@ class QueryPopular
         /** @var Builder<View> $query */
         $query = $this->permissions
             ->restrictEntityRelationQuery(View::query(), 'views', 'viewable_id', 'viewable_type')
-            ->select('*', 'viewable_id', 'viewable_type', DB::raw('SUM(views) as view_count'))
+            // Only the grouped columns and the aggregate are selected, since
+            // PostgreSQL rejects selecting anything else alongside a GROUP BY.
+            ->select(['viewable_id', 'viewable_type', DB::raw('SUM(views) as view_count')])
             ->groupBy('viewable_id', 'viewable_type')
             ->orderBy('view_count', 'desc');
 

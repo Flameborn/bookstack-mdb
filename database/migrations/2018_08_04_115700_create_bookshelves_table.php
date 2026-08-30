@@ -14,16 +14,19 @@ return new class extends Migration
     public function up(): void
     {
 
-        // Convert the existing entity tables to InnoDB.
-        // Wrapped in try-catch just in the event a different database system is used
-        // which does not support InnoDB but does support all required features
-        // like foreign key references.
-        try {
-            $prefix = DB::getTablePrefix();
-            DB::statement("ALTER TABLE {$prefix}pages ENGINE = InnoDB;");
-            DB::statement("ALTER TABLE {$prefix}chapters ENGINE = InnoDB;");
-            DB::statement("ALTER TABLE {$prefix}books ENGINE = InnoDB;");
-        } catch (Exception $exception) {
+        // Convert the existing entity tables to InnoDB, which is a MySQL-only
+        // concept. Other supported database systems provide the features we need
+        // (such as foreign key references) without any equivalent step.
+        // Wrapped in try-catch in the event a MySQL-alike is in use which doesn't
+        // support InnoDB but does support all the required features.
+        if (DB::getDriverName() === 'mysql') {
+            try {
+                $prefix = DB::getTablePrefix();
+                DB::statement("ALTER TABLE {$prefix}pages ENGINE = InnoDB;");
+                DB::statement("ALTER TABLE {$prefix}chapters ENGINE = InnoDB;");
+                DB::statement("ALTER TABLE {$prefix}books ENGINE = InnoDB;");
+            } catch (Exception $exception) {
+            }
         }
 
         // Here we have table drops before the creations due to upgrade issues

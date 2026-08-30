@@ -243,7 +243,7 @@ class SearchIndex
      * For the given entity, Generate an array of term data details.
      * Is the raw term data, not instances of SearchTerm models.
      *
-     * @return array{term: string, score: float, entity_id: int, entity_type: string}[]
+     * @return array{term: string, score: int, entity_id: int, entity_type: string}[]
      */
     protected function entityToTermDataArray(Entity $entity): array
     {
@@ -264,7 +264,10 @@ class SearchIndex
         foreach ($mergedScoreMap as $term => $score) {
             $dataArray[] = [
                 'term'        => $term,
-                'score'       => $score,
+                // Rounded here rather than relying on the database to do so when writing
+                // to the integer score column, since SQLite would otherwise store the
+                // fractional value as-is.
+                'score'       => (int) round($score),
                 'entity_type' => $entityType,
                 'entity_id'   => $entityId,
             ];

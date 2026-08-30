@@ -26,8 +26,9 @@ return new class extends Migration
             $table->string('name')->index();
         });
 
+        $displayName = DB::getQueryGrammar()->wrap('display_name');
         DB::table('roles')->update([
-            'name' => DB::raw("lower(replace(`display_name`, ' ', '-'))"),
+            'name' => DB::raw("lower(replace({$displayName}, ' ', '-'))"),
         ]);
     }
 };

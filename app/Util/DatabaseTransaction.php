@@ -37,7 +37,13 @@ class DatabaseTransaction
      */
     public function run(): mixed
     {
-        DB::statement('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        // MySQL defaults to "REPEATABLE READ" so needs telling otherwise.
+        // PostgreSQL already uses "READ COMMITTED" by default, and SQLite has no
+        // concept of isolation levels since it serialises writes.
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        }
+
         return DB::transaction($this->callback);
     }
 }

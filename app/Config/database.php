@@ -38,24 +38,44 @@ if (env('REDIS_SERVERS', false)) {
     }
 }
 
+// HOST/PORT PARSING
+// Split out the port from the host if it's provided in a "host:port" format.
+// Shared by the MySQL & PostgreSQL connections below.
+$splitHostAndPort = function (string $host, int $defaultPort): array {
+    $exploded = explode(':', $host);
+    $port = intval(env('DB_PORT', $defaultPort));
+    $isIpv6 = str_starts_with($host, '[');
+
+    if ($isIpv6 && str_contains($host, ']:')) {
+        $host = implode(':', array_slice($exploded, 0, -1));
+        $port = intval(end($exploded));
+    } else if (!$isIpv6 && count($exploded) > 1) {
+        $host = $exploded[0];
+        $port = intval($exploded[1]);
+    }
+
+    return [$host, $port];
+};
+
 // MYSQL
-// Split out port from host if set
-$mysqlHost = env('DB_HOST', 'localhost');
-$mysqlHostExploded = explode(':', $mysqlHost);
-$mysqlPort = env('DB_PORT', 3306);
-$mysqlHostIpv6 = str_starts_with($mysqlHost, '[');
-if ($mysqlHostIpv6 && str_contains($mysqlHost, ']:')) {
-    $mysqlHost = implode(':', array_slice($mysqlHostExploded, 0, -1));
-    $mysqlPort = intval(end($mysqlHostExploded));
-} else if (!$mysqlHostIpv6 && count($mysqlHostExploded) > 1) {
-    $mysqlHost = $mysqlHostExploded[0];
-    $mysqlPort = intval($mysqlHostExploded[1]);
+[$mysqlHost, $mysqlPort] = $splitHostAndPort(env('DB_HOST', 'localhost'), 3306);
+
+// POSTGRESQL
+[$pgsqlHost, $pgsqlPort] = $splitHostAndPort(env('DB_HOST', 'localhost'), 5432);
+
+// SQLITE
+// The database value is used as a path to the database file. A relative path is
+// resolved against the application's storage directory so that the default
+// "database.sqlite" value lands somewhere writable.
+$sqliteDatabase = env('DB_DATABASE', 'database.sqlite');
+if ($sqliteDatabase !== ':memory:' && !str_starts_with($sqliteDatabase, '/')) {
+    $sqliteDatabase = base_path('storage/' . $sqliteDatabase);
 }
 
 return [
 
     // Default database connection name.
-    // Options: mysql, mysql_testing
+    // Options: mysql, pgsql, sqlite (and their "_testing" variants)
     'default' => env('DB_CONNECTION', 'mysql'),
 
     // Available database connections
@@ -98,6 +118,62 @@ return [
             'prefix'         => '',
             'prefix_indexes' => true,
             'strict'         => false,
+        ],
+
+        'pgsql' => [
+            'driver'         => 'pgsql',
+            'url'            => env('DATABASE_URL'),
+            'host'           => $pgsqlHost,
+            'database'       => env('DB_DATABASE', 'forge'),
+            'username'       => env('DB_USERNAME', 'forge'),
+            'password'       => env('DB_PASSWORD', ''),
+            'port'           => $pgsqlPort,
+            'charset'        => 'utf8',
+            // Prefixes are only semi-supported and may be unstable
+            // since they are not tested as part of our automated test suite.
+            // If used, the prefix should not be changed; otherwise you will likely receive errors.
+            'prefix'         => env('DB_TABLE_PREFIX', ''),
+            'prefix_indexes' => true,
+            'search_path'    => env('PGSQL_SCHEMA', 'public'),
+            'sslmode'        => env('PGSQL_SSL_MODE', 'prefer'),
+        ],
+
+        'pgsql_testing' => [
+            'driver'         => 'pgsql',
+            'url'            => env('TEST_DATABASE_URL'),
+            'host'           => '127.0.0.1',
+            'database'       => 'bookstack-test',
+            'username'       => env('PGSQL_USER', 'bookstack-test'),
+            'password'       => env('PGSQL_PASSWORD', 'bookstack-test'),
+            'port'           => $pgsqlPort,
+            'charset'        => 'utf8',
+            'prefix'         => '',
+            'prefix_indexes' => true,
+            'search_path'    => 'public',
+            'sslmode'        => 'prefer',
+        ],
+
+        'sqlite' => [
+            'driver'                  => 'sqlite',
+            'database'                => $sqliteDatabase,
+            // Prefixes are only semi-supported and may be unstable
+            // since they are not tested as part of our automated test suite.
+            // If used, the prefix should not be changed; otherwise you will likely receive errors.
+            'prefix'                  => env('DB_TABLE_PREFIX', ''),
+            'prefix_indexes'          => true,
+            'foreign_key_constraints' => true,
+            'busy_timeout'            => 10000,
+            'journal_mode'            => 'wal',
+            'synchronous'             => 'normal',
+        ],
+
+        'sqlite_testing' => [
+            'driver'                  => 'sqlite',
+            'database'                => env('TEST_SQLITE_DATABASE', base_path('storage/bookstack-test.sqlite')),
+            'prefix'                  => '',
+            'prefix_indexes'          => true,
+            'foreign_key_constraints' => true,
+            'busy_timeout'            => 10000,
         ],
 
     ],

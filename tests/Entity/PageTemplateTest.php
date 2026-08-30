@@ -3,6 +3,7 @@
 namespace Tests\Entity;
 
 use BookStack\Entities\Models\Page;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class PageTemplateTest extends TestCase
@@ -82,7 +83,11 @@ class PageTemplateTest extends TestCase
         $emptyTemplatesFetch = $this->get('/templates');
         $emptyTemplatesFetch->assertDontSee($page->name);
 
-        Page::query()->whereIn('id', $toBeTemplates->pluck('id')->toArray())->update(['template' => true]);
+        // Updated against the page data table directly, rather than through a page
+        // query, since only MySQL supports an UPDATE which writes through a join.
+        DB::table('entity_page_data')
+            ->whereIn('page_id', $toBeTemplates->pluck('id')->toArray())
+            ->update(['template' => true]);
 
         $templatesFetch = $this->get('/templates');
         $templatesFetch->assertSee($page->name);
