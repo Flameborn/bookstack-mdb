@@ -41,12 +41,31 @@ dev/multidb-test.sh all --migrations-only   # skip seeding & the test suite
 ```
 
 It reads `MYSQL_TEST_DATABASE_URL` and `PGSQL_TEST_DATABASE_URL` for connection
-details. A Docker Compose file is provided which starts both databases and sets
-those for you:
+details (SQLite needs none; it uses `storage/bookstack-test.sqlite`, overridable
+via `TEST_SQLITE_DATABASE`). Each URL is fed to the corresponding `*_testing`
+connection as `TEST_DATABASE_URL`, and each database named in it is wiped and
+re-migrated by the script, so the user only needs full rights over that database
+(PostgreSQL also needs `citext` available - see
+[database-systems.md](database-systems.md)).
+
+A Docker Compose file is provided which starts both databases (MySQL 8.4 &
+PostgreSQL 17, health-checked), sets those URLs, and runs the script in a PHP
+8.3 container. `docker compose run` starts the services itself if they aren't
+already up; the first run also builds the runner image. The database services
+publish no ports on the host, so the script must run inside the compose network
+(plain local servers plus exported URLs are the way to run it without Docker):
 
 ```bash
 docker compose -f dev/docker/multidb/docker-compose.yml run --rm runner dev/multidb-test.sh all
 ```
+
+A handful of tests are skipped on every run (MySQL-only, language-inclusion
+checking mode, or deliberately time-consuming), so
+`OK, but some tests were skipped! ... Skipped: 5` is a passing result.
+
+A minimal `.env` in the repo root (an `APP_KEY` being the only required value)
+is enough for the script and suite; test-specific settings come from
+`phpunit.xml`.
 
 This is worth running after merging upstream changes, since new migrations and
 queries are generally written against MySQL alone.

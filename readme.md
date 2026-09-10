@@ -108,14 +108,61 @@ everything back, migrates again, seeds, then runs the full PHPUnit suite. The mi
 migrate cycle is what catches migrations that only work on MySQL; the suite catches application
 queries that do the same. Add `--migrations-only` to skip the suite.
 
-Docker Compose brings up MySQL 8.4 and PostgreSQL 17 and wires the connection URLs for you:
+A handful of tests are skipped on every run (they're MySQL-only, only run in language-inclusion
+checking mode, or are deliberately time-consuming), so a summary of
+`OK, but some tests were skipped! ... Skipped: 5` is a passing result.
+
+### The easy way: Docker Compose
+
+The compose file brings up MySQL 8.4 and PostgreSQL 17, health-checks them, wires the connection
+URLs, and runs the script in a PHP 8.3 container. There's nothing else to configure — the
+`docker compose run` command below starts the database services itself if they aren't already
+running (the first run also builds the runner image, which takes a few minutes):
 
 ```bash
 docker compose -f dev/docker/multidb/docker-compose.yml run --rm runner dev/multidb-test.sh all
 ```
 
+SQLite needs no server at all: it writes to `storage/bookstack-test.sqlite` (override with
+`TEST_SQLITE_DATABASE`), which is why it works with no env vars.
+
 `.forgejo/workflows/test-databases.yml` runs pgsql and sqlite in CI. Note this is a *Forgejo*
 workflow, inherited from upstream's Codeberg setup — it does not run on GitHub Actions as-is.
+
+### Without Docker
+
+Run the script directly against already-running database servers. It reads one URL per system and
+feeds it to the corresponding `*_testing` Laravel connection via `TEST_DATABASE_URL`:
+
+| Variable | Feeds connection | Default shape (matches the compose services) |
+| --- | --- | --- |
+| `MYSQL_TEST_DATABASE_URL` | `mysql_testing` | `mysql://bookstack-test:bookstack-test@127.0.0.1:3306/bookstack-test` |
+| `PGSQL_TEST_DATABASE_URL` | `pgsql_testing` | `pgsql://bookstack-test:bookstack-test@127.0.0.1:5432/bookstack-test` |
+
+```bash
+export MYSQL_TEST_DATABASE_URL='mysql://bookstack-test:bookstack-test@127.0.0.1:3306/bookstack-test'
+export PGSQL_TEST_DATABASE_URL='pgsql://bookstack-test:bookstack-test@127.0.0.1:5432/bookstack-test'
+dev/multidb-test.sh all
+```
+
+The credentials and database name don't have to match the defaults — the user just needs full
+rights over the named database (the script wipes and re-migrates it), and PostgreSQL needs the
+`citext` extension available (see the caveat above). The compose services publish no host ports,
+so pointing at them from outside Docker needs a `ports:` entry in
+`dev/docker/multidb/docker-compose.yml`, or use `docker compose exec runner bash` to work inside
+the network.
+
+A minimal `.env` in the repo root (an `APP_KEY` being the only required value) is enough for the
+script and the suite; the test-specific values come from `phpunit.xml`.
+
+To run the suite alone against one system, once its database is migrated and seeded:
+
+```bash
+DB_CONNECTION=pgsql_testing php vendor/bin/phpunit
+```
+
+`dev/docs/php-testing.md` has more on the testing setup, including the plain MySQL path via
+`TEST_DATABASE_URL` / `composer refresh-test-database`.
 
 ### What to look out for in an upstream merge
 
